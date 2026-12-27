@@ -1,0 +1,8 @@
+{
+  "name": "agent-pidgin",
+  "version": "0.1.0",
+  "description": "Lets Claude and ChatGPT/Codex work together in one folder: tasks, questions, checks and the person's exact goal.",
+  "author": { "name": "theparkoursim-wq" },
+  "repository": "https://github.com/theparkoursim-wq/agent-pidgin",
+  "license": "MIT"
+}

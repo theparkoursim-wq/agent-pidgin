@@ -1,0 +1,8 @@
+{
+  "name": "agent-pidgin",
+  "description": "One skill that lets two AI agents work in one folder.",
+  "owner": { "name": "theparkoursim-wq" },
+  "plugins": [
+    { "name": "agent-pidgin", "source": "./", "description": "Lets Claude and ChatGPT/Codex work together in one folder: tasks, questions, checks and the person's exact goal." }
+  ]
+}
