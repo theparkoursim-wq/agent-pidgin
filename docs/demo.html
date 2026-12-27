@@ -14,8 +14,8 @@ svg{width:100%;flex:1;overflow:visible}text{font:500 19px "Work Sans",sans-serif
 <section><h2>ChatGPT</h2><ol id="b"></ol></section>
 <script>
 const say = [
- [0,.3,"rule p4"],[0,1,"task p1 “CSV export” in src/export.py"],[0,1.8,"task p2 p3 for gpt “total, tests”"],[1,2.6,"take t4"],[0,3,"take t3"],
- [1,4,"ask you “count refunds?”",1],[0,5,"done t3 “opened it in Excel”"],[1,6.2,"no t3 “=1+1 runs as a formula”",1],[0,6.8,"take t3"],[0,7.4,"done t3 “formulas get a quote”"],
+ [0,.3,"rule p4"],[0,1,"task p1 “CSV export” in src/export.py"],[0,1.8,"task p2 p3 for gpt “total, tests”"],[1,2.2,"agree p4"],[1,2.6,"take t4"],[0,3,"take t3"],
+ [1,4,"ask you “count refunds?”",1],[1,4.7,"say q8 “no, says the person”"],[0,5,"done t3 “opened it in Excel”"],[1,6.2,"no t3 “=1+1 runs as a formula”",1],[0,6.8,"take t3"],[0,7.4,"done t3 “formulas get a quote”"],
  [1,8.4,"ok t3 “tried =1+1 and é”"],[1,9.2,"done t4 “9 tests pass”"],[0,10.2,"ok t4 “broke it, a test failed”"],[0,11,"finish"]];
 const leaf=[["Export the orders|as CSV.",430,-1,8.4],["Show the|month’s total.",310,1,10.2],["Write tests.",190,-1,10.2]];
 const ease=x=>{x=Math.min(1,Math.max(0,x));return 1-(1-x)**3};

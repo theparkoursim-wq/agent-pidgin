@@ -1,16 +1,17 @@
 """Lets two AI agents share one folder: tasks, questions, checks and a goal neither can bend.
 
     pidgin.py setup [project]                     put the skill where Claude and ChatGPT look; --remove undoes it
-    pidgin.py start prompt.txt                    keep the person's words, cut into points p1, p2...
-    pidgin.py add more.txt                        the person said something new
 
-Everything below needs  --as claude  or  --as gpt  (any short name) before the command.
+All of these need  --as claude  or  --as gpt  (any short name) before the command, and run in the project's top folder.
 
+    start prompt.txt                              keep the person's words, cut into points p1, p2...
+    add more.txt                                  the person said something new
     join                                          the whole goal and what is still open; also after losing your context
     look                                          only what is new, and what waits for you
     wait [--minutes 1.5]                          the same, but sleeps until something is new
     skip p1 p4 "greeting, no work in it"          points that ask for nothing
     rule p5                                       points that limit all the work; every task repeats them
+    agree p1 p5                                   to what the other agent marked with skip or rule; if not, give it a task
     task p2 p3 "add CSV export" [--for gpt] [--in src/orders tests/orders.py] [--after t5]
     take t7 [--over]                              start it; --over takes it from an agent that went quiet
     free t7 "why"                                 give it back
@@ -40,7 +41,7 @@ from pathlib import Path
 
 SKILL = "work-with-another-ai"
 QUIET = 30 * 60
-VERBS = "goal skip rule task take free done ok no ask say finish"
+VERBS = "goal skip rule agree task take free done ok no ask say finish"
 
 
 class Problem(Exception):
@@ -99,6 +100,11 @@ def events(base):
     return out
 
 
+def load(base):
+    """The log, plus when each agent last ran any command: thinking for a long time is not the same as being gone."""
+    return State(events(base), {f.name: f.stat().st_mtime for f in (base / "seen").glob("*")})
+
+
 def put(base, n, line):
     """Writes message n, or returns False if another agent wrote n first. Nobody ever sees half a message."""
     target = base / "log" / f"{n:04d}"
@@ -126,7 +132,7 @@ def put(base, n, line):
 def send(base, make):
     """make(state) checks the rules and returns a line. If somebody else wrote meanwhile, the rules are checked again."""
     while True:
-        state = State(events(base))
+        state = load(base)
         line = make(state)
         n = state.last + 1
         if put(base, n, line):
@@ -156,9 +162,10 @@ def digest(text):
 
 
 class State:
-    def __init__(self, log):
+    def __init__(self, log, beats=None):
+        self.beats, self.agreed = beats or {}, set()
         self.log, self.last = log, (log[-1]["n"] if log else 0)
-        self.points, self.skipped, self.rules, self.tasks, self.questions, self.seen_at = {}, {}, [], {}, {}, {}
+        self.points, self.skipped, self.rules, self.tasks, self.questions, self.seen_at = {}, {}, {}, {}, {}, {}
         self.finished = False
         for e in log:
             self.seen_at[e["who"]] = e["time"]
@@ -173,13 +180,23 @@ class State:
         self.finished = False
 
     def on_skip(self, e):
-        self.skipped.update({p: e["text"] for p in e["refs"]})
+        for p in e["refs"]:
+            self.skipped[p] = e["who"]
+            self.agreed.discard(p)
 
     def on_rule(self, e):
-        self.rules += [p for p in e["refs"] if p not in self.rules]
+        for p in e["refs"]:
+            self.rules[p] = e["who"]
+            self.agreed.discard(p)
+
+    def on_agree(self, e):
+        self.agreed.update(e["refs"])
 
     def on_task(self, e):
         self.tasks[f"t{e['n']}"] = {**e, "state": "open", "owner": None, "since": e["time"], "note": ""}
+        for p in e["refs"]:
+            self.skipped.pop(p, None)
+            self.rules.pop(p, None)
         self.finished = False
 
     def on_take(self, e):
@@ -221,7 +238,11 @@ class State:
         return point in self.skipped or point in self.rules or bool(mine) and all(t["state"] == "ok" for t in mine)
 
     def quiet(self, t):
-        return time.time() - max(t["since"], self.seen_at.get(t["owner"], 0)) > QUIET
+        return time.time() - max(t["since"], self.seen_at.get(t["owner"], 0), self.beats.get(t["owner"], 0)) > QUIET
+
+    def unagreed(self, who=None):
+        """Points that one agent closed by saying that they need no work. The other one has to think so too."""
+        return [p for p in self.points for by in (self.skipped.get(p) or self.rules.get(p),) if by and by != who and p not in self.agreed]
 
     def ready(self, t):
         return all(self.tasks[a]["state"] == "ok" for a in t["after"])
@@ -238,6 +259,7 @@ class State:
         parts = [f"goal {sum(map(self.closed, real))}/{len(real)}"]
         for name, found in (
             ("yours", pick(lambda t: t["state"] == "taken" and t["owner"] == who)),
+            ("agree", " ".join(self.unagreed(who))),
             ("check", pick(lambda t: t["state"] == "done" and t["owner"] != who)),
             ("answer", " ".join(q for q, e in self.questions.items() if e["to"] == who)),
             ("person must answer", " ".join(q for q, e in self.questions.items() if e["to"] == "you")),
@@ -249,7 +271,7 @@ class State:
                 parts.append(f"{name} {found}")
         if self.finished:
             parts.append("FINISHED")
-        elif real and all(map(self.closed, real)) and not self.questions:
+        elif real and all(map(self.closed, real)) and not self.questions and not self.unagreed():
             parts.append("run finish")
         elif len(parts) == 1:
             parts.append("nothing for you; wait")
@@ -280,10 +302,11 @@ def goal(state):
 
 def news(base, who):
     cursor = base / "seen" / who
-    seen = int(cursor.read_text()) if cursor.exists() else 0
-    state = State(events(base))
+    seen = int(cursor.read_text() or 0) if cursor.exists() else 0
+    state = load(base)
     new = [e for e in state.log if e["n"] > seen and e["who"] != who]
-    return state, (goal(state) if any(e["verb"] == "goal" for e in new) else []) + [shown(e) for e in new if e["verb"] != "goal"], bool(new)
+    filed = [f"{e['who']} wrote down new words of the person" for e in new if e["verb"] == "goal" and e["n"] > 1]
+    return state, filed + (goal(state) if any(e["verb"] == "goal" for e in new) else []) + [shown(e) for e in new if e["verb"] != "goal"], bool(new)
 
 
 def summary(state):
@@ -313,14 +336,14 @@ def start(a):
         (base / "log").mkdir(parents=True, exist_ok=True)
         # The folder keeps itself out of git without touching the project's own files.
         (base / ".gitignore").write_text("*\n")
-        if not put(base, 1, write("you", "goal", to=digest(text), text=json.dumps(text, ensure_ascii=False))):
+        if not put(base, 1, write(a.name, "goal", to=digest(text), text=json.dumps(text, ensure_ascii=False))):
             raise Problem("the other agent started a moment ago; use join")
     else:
         base = home()
-        send(base, lambda s: write("you", "goal", to=digest(text), text=json.dumps(text, ensure_ascii=False)))
-    state = State(events(base))
+        send(base, lambda s: write(a.name, "goal", to=digest(text), text=json.dumps(text, ensure_ascii=False)))
+    state = load(base)
     print("\n".join(goal(state)))
-    if a.command == "start" and a.name:
+    if a.command == "start":
         (base / "seen").mkdir(exist_ok=True)
         (base / "seen" / a.name).write_text(str(state.last))
 
@@ -356,6 +379,13 @@ def act(a):
             if not points or words:
                 raise Problem("say only which points: rule p5")
             return write(who, v, points)
+        if v == "agree":
+            points, words = refs(a, "p", s, lambda s: s.points)
+            if any(p not in s.unagreed(who) for p in points):
+                raise Problem(f"nothing for you to agree on there; you cannot agree with yourself. Open: {' '.join(s.unagreed(who)) or 'none'}")
+            if not points or words:
+                raise Problem("say only which points: agree p1")
+            return write(who, v, points)
         if v == "task":
             points, words = refs(a, "p", s, lambda s: s.points)
             if not points:
@@ -364,8 +394,6 @@ def act(a):
                 raise Problem("say what to do")
             for t in a.after:
                 s.task(t)
-            for p in points:
-                s.skipped.pop(p, None)
             return write(who, v, points, a.to, a.after, a.files, words)
         if v == "ask":
             if len(a.args) < 2:
@@ -378,8 +406,9 @@ def act(a):
             return write(who, v, names, text=words)
         if v == "finish":
             left = [p for p in s.points if not s.closed(p)]
-            if left or s.questions:
-                raise Problem("not finished: " + s.status(who) + "".join(f"\n{p} {s.points[p]}" for p in left))
+            if left or s.questions or s.unagreed():
+                waits = "".join(f"\nthe other agent has not agreed on {p}" for p in s.unagreed())
+                raise Problem("not finished: " + s.status(who) + waits + "".join(f"\n{p} {s.points[p]}" for p in left))
             return write(who, v)
         names, words = refs(a, "t", s, lambda s: s.tasks)
         if len(names) != 1:
@@ -416,11 +445,16 @@ def act(a):
         return write(who, v, names, text=words)
 
     if a.command == "done" and a.run:
-        make(State(events(base)))
-        ran = subprocess.run(a.run, shell=True, cwd=base.parent, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        make(load(base))
+        try:
+            ran = subprocess.run(a.run, shell=True, cwd=base.parent, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1200)
+        except subprocess.TimeoutExpired:
+            raise Problem(f"it ran for 20 minutes without an end, so the task stays yours: {a.run}")
         if ran.returncode:
             raise Problem(f"it failed, so the task stays yours: {a.run}\n" + "\n".join((ran.stdout + ran.stderr).strip().splitlines()[-15:]))
     n = send(base, make)
+    (base / "seen").mkdir(exist_ok=True)
+    (base / "seen" / who).touch()
     print({"task": f"t{n}", "ask": f"q{n}"}.get(a.command, "sent"))
     for line in note.get("show", ()):
         print(line)
@@ -429,12 +463,12 @@ def act(a):
 def follow(a):
     base = home()
     if a.command == "show":
-        state = State(events(base))
+        state = load(base)
         state.task(a.task)
         print("\n".join(state.brief(a.task) + [e["line"] for e in state.log if a.task in e["refs"]]))
         return
     if a.command == "join":
-        state = State(events(base))
+        state = load(base)
         return tell(base, a.name, state, summary(state))
     end = time.time() + (a.minutes * 60 if a.command == "wait" else 0)
     while True:
@@ -457,14 +491,14 @@ def words_of(text):
     return [w.lower() for w in re.findall(r"[^\W_]+", text)]
 
 
-def scan(root, newer=0):
+def scan(root, newer=0, known=()):
     for folder, inside, files in os.walk(root):
         inside[:] = [d for d in inside if d not in SKIP]
         for name in files:
             f = Path(folder) / name
             try:
                 info = f.stat()
-                if info.st_size > 400_000 or info.st_mtime <= newer:
+                if info.st_size > 400_000 or info.st_mtime <= newer and f.relative_to(root).as_posix() in known:
                     continue
                 data = f.read_bytes()
             except OSError:
@@ -483,10 +517,12 @@ def places(root):
     if not graph.exists():
         return list(scan(root)), "no graphify map; searched the files"
     made, out, texts = graph.stat().st_mtime, [], {}
-    # The other agent may have written files since the map was drawn; those are read fresh.
-    fresh = list(scan(root, made))
+    nodes = json.loads(graph.read_text(encoding="utf-8")).get("nodes", [])
+    known = {(n.get("source_file") or "").replace("\\", "/") for n in nodes}
+    # The other agent may have written files since the map was drawn; those are read fresh, like the ones it left out.
+    fresh = list(scan(root, made, known))
     changed = {p for p, _, _ in fresh}
-    for n in json.loads(graph.read_text(encoding="utf-8")).get("nodes", []):
+    for n in nodes:
         path = (n.get("source_file") or "").replace("\\", "/")
         if not path or path in changed:
             continue
@@ -597,10 +633,12 @@ def main():
             c.add_argument("--run")
     a = p.parse_args()
     try:
-        if a.command in ("setup", "start", "add", "find"):
-            return {"setup": setup, "start": start, "add": start, "find": find}[a.command](a)
+        if a.command in ("setup", "find"):
+            return {"setup": setup, "find": find}[a.command](a)
         if not a.name or not re.fullmatch(NAME, a.name) or a.name == "you":
             raise Problem("say who you are first, in small letters: pidgin.py --as claude " + a.command)
+        if a.command in ("start", "add"):
+            return start(a)
         (follow if a.command in ("join", "look", "wait", "show") else act)(a)
     except (Problem, FileNotFoundError) as e:
         print(f"No: {e}", file=sys.stderr)

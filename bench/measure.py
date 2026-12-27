@@ -30,12 +30,13 @@ claude rule p6
 claude task p3 p4 'CSV export and its button' --for claude --in src/export.py src/orders.html
 claude task p5 'month total at the top' --for gpt --in src/totals.py
 claude task p7 'tests for export and total' --for gpt --in tests --after t4 t5
+gpt agree p1 p2 p6
 gpt take t5
 claude take t4
 gpt ask you 'does the total include refunds?'
 claude ask gpt 'which column holds the date?'
-gpt say q10 'orders.created_at, in UTC'
-you say q9 'no, leave refunds out'
+gpt say q11 'orders.created_at, in UTC'
+you say q10 'no, leave refunds out'
 claude done t4 'opened the file in Excel, accents are fine'
 gpt no t4 'an order name that starts with = runs as a formula in Excel, src/export.py:14'
 claude take t4
@@ -70,15 +71,15 @@ def session():
             typed += count(f"python $P --as {who} " + row.split(" ", 1)[1])
         log = pidgin.events(Path(folder) / ".pidgin")
     lines = [e["line"] for e in log if e["verb"] != "goal"]
-    # The same messages with the fields that claude-codex-handoff's PROTOCOL.md v1.12 requires (section 3).
+    # The same messages as the smallest message in claude-codex-handoff's PROTOCOL.md v1.12 (section 3). Built here, not by its tool.
     kind = {"task": "task", "ask": "question", "say": "status", "done": "done", "take": "status", "no": "handoff"}
     rows = [json.dumps({"v": "1.0", "id": f"{e['who']}-{e['n']:06d}", "ts": "2026-12-26T20:03:11.000Z", "from": e["who"], "type": kind.get(e["verb"], "status"),
                         "thread": f"claude-{e['n']:06d}", "summary": e["line"].split(" ", 1)[1], "blocking": False, "peer_cursor_observed": e["n"] - 1,
                         "refs": {"reply_to": None, "notes_file": None, "commit": None}}, ensure_ascii=False) for e in log if e["verb"] != "goal"]
-    signs = dict(skip="⏭️", rule="⚖️", task="📋➤", take="✊", done="✅∷", ok="👍", no="❌", ask="❓", say="💬", finish="🏁")
+    signs = dict(skip="⏭️", rule="⚖️", agree="🤝", task="📋➤", take="✊", done="✅∷", ok="👍", no="❌", ask="❓", say="💬", finish="🏁")
     symbols = [" ".join(signs.get(w, w) for w in line.split(" ")).replace(" for ", "→").replace(" in ", "§").replace(" after ", "⇠") for line in lines]
     print(f"{len(lines)} messages of one job")
-    for name, version in (("JSON with the required fields", rows), ("symbols and emoji", symbols), ("this language", lines)):
+    for name, version in (("JSON, their smallest message", rows), ("symbols and emoji", symbols), ("this language", lines)):
         print(f"  {name:32}{count(chr(10).join(version)):6}")
     print(f"whole job: the tool printed {out['claude']} tokens to claude and {out['gpt']} to gpt; the commands took {typed}")
     print(f"SKILL.md, read once by each agent: {count((TOOL.parent.parent / 'SKILL.md').read_text(encoding='utf-8'))}")

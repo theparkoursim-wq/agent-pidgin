@@ -3,7 +3,7 @@
 # agent-pidgin
 
 **Claude and ChatGPT, working in the same folder.**<br>
-They split the job, ask each other, check each other's work, and cannot bend what you asked for.
+They split the job, ask each other, check each other's work, and keep to what you asked for.
 
 [Install](#install) · [What it does](#what-it-does) · [The language](#the-language) · [Limits](#limits) · [En español](#en-español)
 
@@ -27,15 +27,17 @@ Open your project folder in Claude Code and in the ChatGPT desktop app (Codex) o
 
 Then tell the **other**:
 
-> Another AI is working in this folder. Use the `work-with-another-ai` skill and join it.
+> Another AI is working in this folder. Use the `work-with-another-ai` skill and join it. If you don't have that skill, read `.agents/skills/work-with-another-ai/SKILL.md`.
 
 `setup` puts the skill in `.claude/skills` and `.agents/skills`, where each app looks, and adds a short marked note to `CLAUDE.md` and `AGENTS.md`. Your own text in those files stays. `setup --remove` takes it all out again.
+
+In Claude Code you can also run `/plugin marketplace add theparkoursim-wq/agent-pidgin` and `/plugin install agent-pidgin@agent-pidgin`. ChatGPT still needs `setup`.
 
 You need Python 3.10 or newer. [graphify](https://github.com/Graphify-Labs/graphify) is optional and makes finding code better.
 
 ## What it does
 
-**Your request stays yours.** It is stored word for word and cut into points. No task can exist without a point it serves. Whoever takes a task gets your own words for it, with your "don't touch…" rules repeated. The job cannot end while a point is not done.
+**Your request stays yours.** It is stored word for word and cut into points. No task can exist without a point it serves. Whoever takes a task gets your own words for it, with your "don't touch…" rules repeated. The job does not end while a point is not done, and if one agent says that a point needs no work, the other has to agree.
 
 **Nobody approves their own work.** The agent that did a task cannot mark it as right; the other one has to. With `done t7 --run "npm test"` the script runs the command itself, and a failure keeps the task open.
 
@@ -53,13 +55,13 @@ gpt no t4: an order name that starts with = runs as a formula in Excel, src/expo
 gpt ask for claude: which column holds the date?
 ```
 
-*Who, verb, what: words.* There are 12 verbs. I expected a secret code of symbols to be cheaper, so I measured it. It isn't: tokenizers split symbols into pieces.
+*Who, verb, what: words.* There are 13 verbs. I expected a secret code of symbols to be cheaper, so I measured it. It isn't: tokenizers split symbols into pieces. Cut-off words such as `clmd` save a little, but another model can misread them.
 
-| The same 22 messages of one job | Tokens |
+| The same 23 messages of one job | Tokens |
 |---|---:|
-| JSON with the fields [claude-codex-handoff](https://github.com/OpenMOSS/claude-codex-handoff) requires | 2,436 |
-| Symbols and emoji | 334 |
-| **Short plain words** | **300** |
+| JSON, rebuilt from the smallest message in the [claude-codex-handoff](https://github.com/OpenMOSS/claude-codex-handoff) spec | 2,543 |
+| Symbols and emoji | 345 |
+| **Short plain words** | **310** |
 
 | Finding the right file, 6 questions on [a public repository](https://github.com/theparkoursim-wq/pieceblind) | Tokens | Right file in the answer |
 |---|---:|---:|
@@ -68,14 +70,14 @@ gpt ask for claude: which column holds the date?
 
 `graphify query` also explains how things connect, which `find` does not. Use `find` to locate and `query` to understand.
 
-Each agent reads the instructions once, about 1,150 tokens. The example job then printed about 500 tokens to each. Run [`bench/measure.py`](bench/measure.py) to repeat the count. It uses an OpenAI tokenizer, so Claude's own numbers will differ. The job is invented and the questions are mine, so take the size of the gap, not the exact figures.
+Each agent reads the instructions once, about 1,230 tokens. The example job then printed about 500 tokens to each. Run [`bench/measure.py`](bench/measure.py) to repeat the count. It uses an OpenAI tokenizer, so Claude's own numbers will differ. The job is invented and the questions are mine, so take the size of the gap, not the exact figures.
 
 ## Limits
 
-- **Not yet run with a real ChatGPT or Codex session.** The rules, the races and the installation are tested on Windows, macOS and Linux with separate processes. The folders and the format follow [OpenAI's skill documentation](https://learn.chatgpt.com/docs/build-skills). If you try it, please [tell me how it went](https://github.com/theparkoursim-wq/agent-pidgin/issues).
+- **No model has followed it on a real job yet,** neither ChatGPT nor Claude. The rules, the races and the installation are tested on Windows, macOS and Linux with separate processes. The folders and the format follow [OpenAI's skill documentation](https://learn.chatgpt.com/docs/build-skills). If you try it, please [tell me how it went](https://github.com/theparkoursim-wq/agent-pidgin/issues).
 - ChatGPT in the browser cannot open a folder on your computer. You need the desktop app or Codex.
 - An agent acts only while its app is running a turn. If one stops, tell it to `join` again.
-- File claims are a promise between agents, not a lock. Keep your work in git.
+- The rules hold for agents that use the script. An agent could still edit any file or give a false name, so keep your work in git.
 - Both agents must use the same disk, not a synced copy of it.
 - Two agents use more tokens in total than one. This makes talking cheap, not free.
 
@@ -85,7 +87,7 @@ Each agent reads the instructions once, about 1,150 tokens. The example job then
 - [mcp_agent_mail_rust](https://github.com/Dicklesworthstone/mcp_agent_mail_rust): mail, threads and file leases for many agents, through a server.
 - [agent-mailbox](https://github.com/nesquena/agent-mailbox): signed messages between agents on different machines.
 
-I found none that ties every task to the person's exact words and makes the other agent check it. If you know one, open an issue and I'll link it.
+claude-codex-handoff also asks for a review after big changes. Here the script demands it for every task, and ties each task to the person's exact words. I found no other project that does both; if you know one, open an issue and I'll link it.
 
 ## En español
 

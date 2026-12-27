@@ -75,6 +75,7 @@ class Work(Case):
         joined = self.run_as("gpt", "join")
         self.assertIn("p3 It must work with accents: ñ, é.", joined)
         self.assertIn("p4 (rule) Do not touch the database.", joined)
+        self.assertIn("agree p1 p4", joined)
         self.assertIn("waits for t4", self.run_as("gpt", "take", "t5", ok=False))
         taken = self.run_as("claude", "take", "t4")
         self.assertIn("rule: Do not touch the database.", taken)
@@ -91,6 +92,9 @@ class Work(Case):
         self.assertIn("in: tests dir", self.run_as("gpt", "take", "t5"))
         self.run_as("gpt", "done", "t5", "3 tests")
         self.run_as("claude", "ok", "t5", "ran them")
+        self.assertIn("cannot agree with yourself", self.run_as("claude", "agree", "p1", ok=False))
+        self.assertIn("not agreed on p1", self.run_as("claude", "finish", ok=False))
+        self.run_as("gpt", "agree", "p1", "p4")
         self.assertIn("goal 3/3 | run finish", self.run_as("claude", "look"))
         self.run_as("claude", "finish")
         self.assertIn("FINISHED", self.run_as("gpt", "wait"))
@@ -105,11 +109,22 @@ class Work(Case):
         f.write_text(f.read_text(encoding="utf-8").replace("CSV", "PDF"), encoding="utf-8")
         self.assertIn("edited by hand", self.run_as("claude", "join", ok=False))
 
+    def test_one_agent_cannot_wave_the_work_away(self):
+        self.begin()
+        self.run_as("claude", "skip", "p1", "p2", "p3", "p4", "p5", "no work")
+        self.run_as("claude", "finish", ok=False)
+        self.run_as("gpt", "agree", "p1", "p4")
+        self.run_as("gpt", "task", "p2", "p3", "p5", "there is work here")
+        self.assertIn("p5 - Add tests", self.run_as("claude", "finish", ok=False))
+        self.assertEqual(sorted(self.log().skipped), ["p1", "p4"])
+
     def test_new_words_reach_the_other_agent_and_reopen_the_goal(self):
         self.begin()
         self.run_as("gpt", "join")
-        self.run_as(None, "add", "-", stdin="Also export to JSON.")
-        self.assertIn("p6 Also export to JSON.", self.run_as("gpt", "look"))
+        self.run_as("claude", "add", "-", stdin="Also export to JSON.")
+        seen = self.run_as("gpt", "look")
+        self.assertIn("p6 Also export to JSON.", seen)
+        self.assertIn("claude wrote down new words", seen)
         self.assertIn("p6", self.run_as("gpt", "look").split("no task")[1])
 
     def test_look_shows_each_message_once(self):
@@ -150,6 +165,10 @@ class Work(Case):
         for f in (self.dir / ".pidgin/log").iterdir():
             stamp, line = f.read_text(encoding="utf-8").split(" ", 1)
             f.write_text(f"{int(stamp) - 3600} {line}", encoding="utf-8")
+        # Claude sent nothing for an hour but looked a moment ago: it is still there.
+        self.assertNotIn("went quiet", self.run_as("gpt", "look"))
+        old = time.time() - 3600
+        os.utime(self.dir / ".pidgin/seen/claude", (old, old))
         self.assertIn("went quiet t2", self.run_as("gpt", "look"))
         self.run_as("gpt", "take", "t2", "--over")
         self.assertEqual(self.log().tasks["t2"]["owner"], "gpt")
@@ -217,13 +236,16 @@ class Find(Case):
         graph = self.dir / "graphify-out/graph.json"
         graph.write_text(json.dumps({"nodes": nodes, "links": []}))
         old = time.time() - 100
-        os.utime(self.dir / "src/orders.py", (old, old))
+        (self.dir / "notes.md").write_text("# Shipping zones\n")
+        for f in ("src/orders.py", "notes.md"):
+            os.utime(self.dir / f, (old, old))
         os.utime(graph, (old + 50, old + 50))
         (self.dir / "src/new.py").write_text("def gone_elsewhere():\n    pass\n")
         self.assertTrue(self.run_as(None, "find", "export", "orders").startswith("src/orders.py:3 export_orders()"))
         out = self.run_as(None, "find", "gone")
         self.assertIn("src/new.py:1 gone_elsewhere", out)
         self.assertNotIn("src/gone.py", out)
+        self.assertIn("notes.md:1 Shipping zones", self.run_as(None, "find", "shipping zones"))
 
 
 class Setup(Case):
